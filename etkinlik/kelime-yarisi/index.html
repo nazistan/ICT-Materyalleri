@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kelime Yarışı</title>
+<style>
+  html, body { margin:0; height:100%; background:#1d1e33; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  canvas { display:block; border-radius:14px; touch-action:none; box-shadow:0 0 30px rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<canvas id="oyun" width="540" height="720"></canvas>
+
+<script>
+/* =====================================================================
+   KELİME YARIŞI  -  1. sınıf için yazı yazma oyunu
+   ---------------------------------------------------------------------
+   ÖĞRETMEN NOTU: Kelimeleri değiştirmek için aşağıdaki KELIMELER
+   listesini düzenleyin. Her satır: ["KELİME", "emoji"]
+   - Sadece BÜYÜK harf yazın (Türkçe: Ç Ğ I İ Ö Ş Ü).
+   - W, Q, X harflerini kullanmayın.
+   - Kelimeler 2 ile 5 harf arasında olmalıdır.
+   ===================================================================== */
+const KELIMELER = [
+  // 2-3 harfli
+  ["EL","🖐️"], ["AY","🌙"], ["AT","🐴"], ["EV","🏠"], ["İP","🧵"], ["SU","💧"],
+  ["ARI","🐝"], ["AYI","🐻"], ["BAL","🍯"], ["KAR","❄️"], ["DİŞ","🦷"], ["FİL","🐘"],
+  ["GÖZ","👁️"], ["KUŞ","🐦"], ["GÖL","🏞️"], ["SÜT","🥛"], ["TOP","⚽"], ["ÇAY","🍵"], ["MUZ","🍌"],
+  // 4 harfli
+  ["KEDİ","🐱"], ["ANNE","👩"], ["BABA","👨"], ["OKUL","🏫"], ["ELMA","🍎"], ["AĞAÇ","🌳"],
+  ["IŞIK","💡"], ["SAAT","⏰"], ["KUZU","🐑"], ["KAPI","🚪"], ["AYAK","🦶"], ["KALP","❤️"],
+  ["KUTU","📦"], ["TREN","🚆"], ["UÇAK","✈️"], ["GEMİ","🚢"],
+  // 5 harfli
+  ["ÇİÇEK","🌸"], ["ŞEKER","🍬"], ["KİTAP","📖"], ["ARABA","🚗"], ["BULUT","☁️"], ["DENİZ","🌊"],
+  ["KALEM","✏️"], ["GÜNEŞ","☀️"], ["KÖPEK","🐶"], ["TAVUK","🐔"], ["ÇANTA","🎒"], ["BALIK","🐟"],
+  ["BURUN","👃"], ["ÇOCUK","🧒"],
+  // --- Ek kelimeler (toplam 100 kelime) ---
+  // 3 harfli
+  ["GÜL","🌹"], ["KOL","💪"], ["SAÇ","💇"], ["DAĞ","⛰️"], ["ÇAM","🌲"], ["DİL","👅"],
+  ["BOT","🥾"], ["KUM","🏖️"], ["YAY","🏹"], ["ÇAN","🔔"], ["KAZ","🦢"], ["TAÇ","👑"],
+  // 4 harfli
+  ["FARE","🐭"], ["KURT","🐺"], ["DEVE","🐪"], ["KEÇİ","🐐"], ["İNEK","🐄"], ["ATEŞ","🔥"],
+  ["LALE","🌷"], ["ÜZÜM","🍇"], ["AĞIZ","👄"], ["KALE","🏰"], ["KUPA","🏆"], ["OYUN","🎮"],
+  ["PARA","💰"], ["NOTA","🎵"],
+  // 5 harfli
+  ["ASLAN","🦁"], ["ZEBRA","🦓"], ["YILAN","🐍"], ["KOYUN","🐑"], ["HOROZ","🐓"], ["ÖRDEK","🦆"],
+  ["ARMUT","🍐"], ["ÇİLEK","🍓"], ["KİRAZ","🍒"], ["LİMON","🍋"], ["HAVUÇ","🥕"], ["ÇORBA","🍲"],
+  ["EKMEK","🍞"], ["KULAK","👂"], ["ÇORAP","🧦"], ["ŞAPKA","🧢"], ["BALON","🎈"], ["RADYO","📻"],
+  ["GİTAR","🎸"], ["DAVUL","🥁"], ["KİLİT","🔒"], ["ROBOT","🤖"], ["BEBEK","👶"], ["KÖPRÜ","🌉"],
+  ["MOTOR","🏍️"]
+];
+
+/* ---------------- Ayarlar ---------------- */
+const W = 540, H = 720;
+const ROAD_X = 90, LANE_W = 120, LANES = 3;
+const PLAYER_Y = 610;
+const BASE_SPEED = 200, MAX_SPEED = 340;
+const CAR_CHANGE_EVERY = 10;   // her kaç kelimede bir araba rengi/modeli değişsin
+const SPEEDUP_AT = 75;         // kaç kelimeye gelince oyun hızlansın (TURBO)
+const SPEEDUP_MULT = 1.25;     // turbo hız çarpanı
+const CARS_FIRST_TASK = 2;     // ilk görev kaç araç geçilince gelsin
+const CARS_PER_TASK = 4;       // sonraki görevler kaç araç geçildikten sonra gelsin
+const FONT = '"Trebuchet MS","Arial Rounded MT Bold","Segoe UI","Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const CAR_COLORS = ['#3a86ff','#ffbe0b','#8338ec','#06d6a0','#fb5607','#ff006e'];
+const KLAVYE = ["ERTYUIOPĞÜ", "ASDFGHJKLŞİ", "ZCVBNMÖÇ"]; // Türkçe Q klavye (W, Q, X yok)
+const BTN = { x:150, y:560, w:240, h:72 };
+
+// Oyuncunun arabaları: her CAR_CHANGE_EVERY kelimede bir sıradaki model gelir
+const MODELLER = [
+  { ad: 'Kırmızı Minik',  renk: '#ff3b3b', tip: 'normal' },
+  { ad: 'Mavi Şimşek',    renk: '#2f7bff', tip: 'spor'   },
+  { ad: 'Sarı Taksi',     renk: '#ffc400', tip: 'taksi'  },
+  { ad: 'Yeşil Cip',      renk: '#2eb85c', tip: 'cip'    },
+  { ad: 'Mor Yarışçı',    renk: '#8a3ffc', tip: 'yaris'  },
+  { ad: 'Turuncu Roket',  renk: '#ff7a00', tip: 'roket'  },
+  { ad: 'Pembe Yıldız',   renk: '#ff4fa3', tip: 'spor'   },
+  { ad: 'Turkuaz Jet',    renk: '#00b8d4', tip: 'roket'  },
+  { ad: 'Siyah Gölge',    renk: '#2b2d42', tip: 'yaris'  },
+  { ad: 'Altın Şampiyon', renk: '#f5c542', tip: 'altin'  }
+];
+// Araba değişirken ekrana gelen motivasyon mesajları
+const MOTIVASYON = ['Efsane yazarsın!', 'Harika gidiyorsun!', 'Süper bir yarışçısın!', 'Hiç durma şampiyon!',
+                    'Yazı ustası oldun!', 'Muhteşemsin!', 'Rüzgar gibisin!', 'Çok hızlısın!', 'Bravo sana!', 'Tam bir şampiyonsun!'];
+
+const canvas = document.getElementById('oyun');
+const ctx = canvas.getContext('2d');
+
+/* ---------------- Ekrana sığdırma ---------------- */
+function resize() {
+  const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------------- Ses (Web Audio) ---------------- */
+let actx = null, muted = false;
+function ensureAudio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function tone(freq, dur, type, vol, delay, slide) {
+  if (muted || !actx) return;
+  type = type || 'sine'; vol = vol || 0.15; delay = delay || 0; slide = slide || 0;
+  const t = actx.currentTime + delay;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.linearRampToValueAtTime(freq + slide, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+const sesSerit = () => tone(420, 0.08, 'triangle', 0.1, 0, 120);
+const sesCarpma = () => { tone(150, 0.3, 'sawtooth', 0.18, 0, -90); tone(90, 0.3, 'square', 0.1, 0.05); };
+const sesDogru = () => tone(660, 0.12, 'sine', 0.15, 0, 180);
+const sesYanlis = () => tone(180, 0.18, 'square', 0.08, 0, -40);
+const sesGorev = () => { tone(520, 0.12, 'triangle', 0.15); tone(780, 0.18, 'triangle', 0.15, 0.12); };
+const sesAferin = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.17, i * 0.11));
+const sesBitti = () => [392, 330, 262].forEach((f, i) => tone(f, 0.28, 'triangle', 0.15, i * 0.2));
+const sesBuyuk = () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.22, 'triangle', 0.18, i * 0.12));
+
+/* ---------------- Oyun durumu ---------------- */
+let state = 'menu';            // menu | play | task | paused | over
+let score, lives, passed, wordsDone, speed, laneIdx, px;
+let gas = 1, keyUp = false, keyDown = false;   // gas: hız çarpanı (0.5 yavaş ... 1.5 hızlı)
+let obstacles, spawnT, invuln, shakeT, passedAtTask, nextTaskCars, tasksDone, usedWords;
+let task = null;
+let confetti = [], rings = [], toast = null;
+let roadOffset = 0;
+let best = 0, newRecord = false;
+try { best = parseInt(localStorage.getItem('kelimeYarisiEnYuksek'), 10) || 0; } catch (e) {}
+
+// Yol kenarı süsleri (ağaçlar)
+const scenery = [];
+for (let i = 0; i < 10; i++) {
+  scenery.push({ x: 15 + Math.random() * 60, y: i * 75 + Math.random() * 30, s: 16 + Math.random() * 10 });
+  scenery.push({ x: 465 + Math.random() * 60, y: i * 75 + Math.random() * 30, s: 16 + Math.random() * 10 });
+}
+
+const laneX = i => ROAD_X + LANE_W * i + LANE_W / 2;
+
+function resetGame() {
+  score = 0; lives = 3; passed = 0; wordsDone = 0;
+  speed = BASE_SPEED; gas = 1; laneIdx = 1; px = laneX(1);
+  obstacles = []; spawnT = 1; invuln = 0; shakeT = 0;
+  passedAtTask = 0; nextTaskCars = CARS_FIRST_TASK; tasksDone = 0;
+  usedWords = new Set(); task = null; confetti = []; rings = []; toast = null; newRecord = false;
+}
+resetGame();
+
+function startGame() {
+  ensureAudio();
+  resetGame();
+  state = 'play';
+}
+
+/* ---------------- Kelime seçimi ---------------- */
+function playerModel() {
+  return MODELLER[Math.floor(wordsDone / CAR_CHANGE_EVERY) % MODELLER.length];
+}
+
+function pickWord() {
+  // Önce kısa, sonra uzun kelimeler gelir. 100 kelime bitmeden aynı kelime tekrar etmez.
+  const aralik = tasksDone < 6 ? [2, 3] : tasksDone < 20 ? [3, 4] : [4, 5];
+  const uzunluk = k => Array.from(k[0]).length;
+  let pool = KELIMELER.filter(k => !usedWords.has(k[0]) && uzunluk(k) >= aralik[0] && uzunluk(k) <= aralik[1]);
+  if (pool.length === 0) pool = KELIMELER.filter(k => !usedWords.has(k[0]));
+  if (pool.length === 0) { usedWords.clear(); pool = KELIMELER.slice(); }
+  const k = pool[Math.floor(Math.random() * pool.length)];
+  usedWords.add(k[0]);
+  return k;
+}
+
+function startTask() {
+  const k = pickWord();
+  task = { word: k[0], emoji: k[1], letters: Array.from(k[0]), idx: 0, shake: 0, done: false, doneTimer: 0, t: 0 };
+  state = 'task';
+  sesGorev();
+}
+
+function handleTaskKey(ch) {
+  if (!task || task.done) return;
+  const target = task.letters[task.idx];
+  if (ch === target) {
+    task.idx++;
+    if (task.idx >= task.letters.length) completeTask();
+    else sesDogru();
+  } else {
+    task.shake = 0.35;
+    sesYanlis();
+  }
+}
+
+function completeTask() {
+  task.done = true;
+  wordsDone++; tasksDone++;
+  task.yeni = (wordsDone % CAR_CHANGE_EVERY === 0);   // araba değişim zamanı mı?
+  task.turbo = (wordsDone === SPEEDUP_AT);            // hızlanma zamanı mı?
+  task.milestone = task.yeni || task.turbo;           // büyük kutlama
+  task.doneTimer = task.milestone ? 4.0 : 2.0;
+  score += 30;
+  if (lives < 3) { lives++; task.reward = '+1 ❤️'; }
+  else { score += 20; task.reward = '+20 bonus'; }
+  if (task.milestone) sesBuyuk(); else sesAferin();
+  const cols = ['#ff595e','#ffca3a','#8ac926','#1982c4','#6a4c93','#ff924c'];
+  const adet = task.milestone ? 260 : 90;
+  for (let i = 0; i < adet; i++) {
+    confetti.push({ x: W / 2, y: 330, vx: (Math.random() - 0.5) * 520, vy: -Math.random() * 520 - 100,
+      c: cols[i % cols.length], s: 6 + Math.random() * 8, r: Math.random() * 6, life: task.milestone ? 3.4 : 2.2 });
+  }
+  if (task.milestone) {
+    // büyük kutlama: genişleyen ışık halkaları
+    for (let k = 0; k < 4; k++) rings.push({ x: W / 2, y: 560, r: 10, delay: k * 0.22, life: 1.6, c: cols[k] });
+    // 75. kelimede oyun hızlanır (TURBO)
+    if (task.turbo) speed = Math.max(speed, MAX_SPEED) * SPEEDUP_MULT;
+  }
+}
+
+function endTask() {
+  if (task && task.milestone) {
+    const m = playerModel();
+    toast = {
+      text: task.turbo ? '🚀 TURBO BAŞLADI!' : '🌟 ' + MOTIVASYON[Math.floor(wordsDone / CAR_CHANGE_EVERY) % MOTIVASYON.length],
+      sub: task.yeni ? '🚗 ' + m.ad + (task.turbo ? '  •  Hazır mısın?' : '') : 'Hazır mısın? Daha hızlı gidiyoruz!',
+      t: 3
+    };
+  }
+  task = null;
+  obstacles = [];        // görevden sonra yol temiz başlasın
+  invuln = 2;
+  passedAtTask = passed; nextTaskCars = CARS_PER_TASK;
+  spawnT = 1.2;
+  state = 'play';
+}
+
+function gameOver() {
+  state = 'over';
+  invuln = 0;
+  if (score > best) {
+    best = score; newRecord = true;
+    try { localStorage.setItem('kelimeYarisiEnYuksek', String(best)); } catch (e) {}
+  }
+  sesBitti();
+}
+
+/* ---------------- Oyun mantığı ---------------- */
+function moveLane(d) {
+  const n = Math.max(0, Math.min(LANES - 1, laneIdx + d));
+  if (n !== laneIdx) { laneIdx = n; sesSerit(); }
+}
+
+function trySpawn() {
+  const lane = Math.floor(Math.random() * LANES);
+  const near = obstacles.filter(o => o.y < 400);
+  if (near.some(o => o.lane === lane && o.y < 200)) return false;
+  const set = new Set(near.map(o => o.lane)); set.add(lane);
+  if (set.size >= LANES) return false;      // üç şerit aynı anda kapanmasın
+  obstacles.push({ lane: lane, y: -70, color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], passed: false });
+  return true;
+}
+
+function moveScenery(sp, dt) {
+  for (const s of scenery) {
+    s.y += sp * dt;
+    if (s.y > H + 40) s.y = -40 - Math.random() * 40;
+  }
+}
+
+function updatePlay(dt) {
+  const turbo = wordsDone >= SPEEDUP_AT ? SPEEDUP_MULT : 1;   // 75 kelimeden sonra daha hızlı
+  speed = Math.min(MAX_SPEED * turbo, speed + 1.5 * dt);
+  // ↑ hızlan, ↓ yavaşla (tuşu bırakınca yavaşça normale döner)
+  const hedefGas = keyUp ? 1.5 : keyDown ? 0.5 : 1;
+  gas += (hedefGas - gas) * Math.min(1, dt * 4);
+  const eff = speed * gas;                 // ekrandaki gerçek hız
+  roadOffset += eff * dt;
+  moveScenery(eff, dt);
+  px += (laneX(laneIdx) - px) * Math.min(1, dt * 14);
+  if (invuln > 0) invuln -= dt;
+  if (shakeT > 0) shakeT -= dt;
+
+  // Engel üretimi
+  spawnT -= dt;
+  if (spawnT <= 0) {
+    const interval = Math.max(turbo > 1 ? 0.65 : 0.8, 1.15 - (speed - BASE_SPEED) / 500);
+    spawnT = trySpawn() ? interval / gas : 0.2;   // hızlanınca araçlar sıklaşır
+  }
+
+  // Engelleri hareket ettir
+  const vy = eff * 0.55;
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const o = obstacles[i];
+    o.y += vy * dt;
+    // Çarpışma
+    if (invuln <= 0 && Math.abs(px - laneX(o.lane)) < 50 && Math.abs(o.y - PLAYER_Y) < 86) {
+      lives--; invuln = 1.6; shakeT = 0.3;
+      obstacles.splice(i, 1);
+      sesCarpma();
+      if (lives <= 0) { gameOver(); return; }
+      continue;
+    }
+    // Geçilen araç
+    if (!o.passed && o.y > PLAYER_Y + 100) { o.passed = true; passed++; score += (gas > 1.25 ? 15 : 10); }  // hızlı geçene bonus
+    if (o.y > H + 120) obstacles.splice(i, 1);
+  }
+
+  // Görev zamanı: yeterli sayıda araç geçilince kelime gelir
+  if (passed - passedAtTask >= nextTaskCars) startTask();
+}
+
+function update(dt) {
+  // Işık halkaları ve bildirim yazısı
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const g = rings[i];
+    if (g.delay > 0) g.delay -= dt; else { g.r += 420 * dt; g.life -= dt; }
+    if (g.life <= 0) rings.splice(i, 1);
+  }
+  if (toast) { toast.t -= dt; if (toast.t <= 0) toast = null; }
+  // Konfeti
+  for (let i = confetti.length - 1; i >= 0; i--) {
+    const c = confetti[i];
+    c.vy += 900 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.r += dt * 8; c.life -= dt;
+    if (c.life <= 0 || c.y > H + 20) confetti.splice(i, 1);
+  }
+  if (state === 'menu' || state === 'over') {
+    roadOffset += 80 * dt; moveScenery(80, dt);
+  } else if (state === 'play') {
+    updatePlay(dt);
+  } else if (state === 'task' && task) {
+    task.t += dt;
+    if (task.shake > 0) task.shake -= dt;
+    if (task.done) { task.doneTimer -= dt; if (task.doneTimer <= 0) endTask(); }
+  }
+}
+
+/* ---------------- Çizim yardımcıları ---------------- */
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function text(t, x, y, size, color, align, strokeColor, strokeW) {
+  ctx.font = 'bold ' + size + 'px ' + FONT;
+  ctx.textAlign = align || 'center';
+  ctx.textBaseline = 'middle';
+  if (strokeColor) { ctx.lineWidth = strokeW || 6; ctx.strokeStyle = strokeColor; ctx.lineJoin = 'round'; ctx.strokeText(t, x, y); }
+  ctx.fillStyle = color;
+  ctx.fillText(t, x, y);
+}
+
+function drawCar(cx, cy, color, tip) {
+  const w = 58, h = 96;
+  ctx.save();
+  ctx.translate(cx, cy);
+  // gölge
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  rr(-w / 2 + 4, -h / 2 + 7, w, h, 16); ctx.fill();
+  // tekerlekler
+  ctx.fillStyle = '#1b1b1b';
+  [[-w / 2 - 4, -h / 2 + 10], [w / 2 - 6, -h / 2 + 10], [-w / 2 - 4, h / 2 - 34], [w / 2 - 6, h / 2 - 34]].forEach(p => {
+    rr(p[0], p[1], 10, 24, 4); ctx.fill();
+  });
+  // gövde
+  ctx.fillStyle = color;
+  rr(-w / 2, -h / 2, w, h, 16); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.25)';
+  rr(-w / 2 + 4, -h / 2 + 4, 10, h - 8, 5); ctx.fill();
+  // modele özel şeritler (camın altında kalır)
+  if (tip === 'spor' || tip === 'roket' || tip === 'altin') {
+    ctx.fillStyle = tip === 'altin' ? '#fff3b0' : 'rgba(255,255,255,.85)';
+    ctx.fillRect(-9, -h / 2 + 3, 6, h - 6);
+    ctx.fillRect(3, -h / 2 + 3, 6, h - 6);
+  }
+  // camlar
+  ctx.fillStyle = '#9bd1ff';
+  rr(-w / 2 + 8, -h / 2 + 22, w - 16, 20, 6); ctx.fill();
+  rr(-w / 2 + 10, h / 2 - 32, w - 20, 14, 5); ctx.fill();
+  // tavan
+  ctx.fillStyle = 'rgba(0,0,0,.18)';
+  rr(-w / 2 + 8, -h / 2 + 44, w - 16, 20, 4); ctx.fill();
+  // farlar
+  ctx.fillStyle = '#fff3a0';
+  rr(-w / 2 + 6, -h / 2 + 3, 12, 8, 3); ctx.fill();
+  rr(w / 2 - 18, -h / 2 + 3, 12, 8, 3); ctx.fill();
+  // stop lambaları
+  ctx.fillStyle = '#ff2d2d';
+  rr(-w / 2 + 6, h / 2 - 10, 12, 7, 3); ctx.fill();
+  rr(w / 2 - 18, h / 2 - 10, 12, 7, 3); ctx.fill();
+  // modele özel parçalar
+  if (tip === 'taksi') {                       // tavan levhası
+    ctx.fillStyle = '#ffffff'; rr(-14, -3, 28, 14, 4); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.font = 'bold 9px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('TAKSİ', 0, 4);
+  } else if (tip === 'cip') {                  // tavan bagajı
+    ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 3; ctx.strokeRect(-17, -4, 34, 22);
+    ctx.beginPath(); ctx.moveTo(-17, 7); ctx.lineTo(17, 7); ctx.stroke();
+  } else if (tip === 'yaris') {                // spoyler ve numara
+    ctx.fillStyle = '#1b1b1b'; rr(-w / 2 - 3, h / 2 - 17, w + 6, 6, 3); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 8, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = '#8a3ffc'; ctx.font = 'bold 13px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('7', 0, 9);
+  } else if (tip === 'roket') {                // egzoz alevi
+    const f = 22 + Math.random() * 16;
+    ctx.fillStyle = '#ff5a00'; ctx.beginPath(); ctx.moveTo(-14, h / 2); ctx.lineTo(0, h / 2 + f); ctx.lineTo(14, h / 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffe14d'; ctx.beginPath(); ctx.moveTo(-7, h / 2); ctx.lineTo(0, h / 2 + f * 0.6); ctx.lineTo(7, h / 2); ctx.closePath(); ctx.fill();
+  } else if (tip === 'altin') {                // parıltılar
+    const t = performance.now() / 300;
+    [[-24, -34], [22, -18], [-16, 30], [18, 40]].forEach((p, i) => {
+      const s = 3 + 4 * Math.abs(Math.sin(t + i * 1.7));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(p[0] - s, p[1] - 1, s * 2, 2);
+      ctx.fillRect(p[0] - 1, p[1] - s, 2, s * 2);
+    });
+  }
+  ctx.restore();
+}
+
+function drawTree(x, y, s) {
+  ctx.fillStyle = 'rgba(0,0,0,.18)';
+  ctx.beginPath(); ctx.arc(x + 4, y + 5, s, 0, 7); ctx.fill();
+  ctx.fillStyle = '#2d9b3a';
+  ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.fill();
+  ctx.fillStyle = '#3cb54a';
+  ctx.beginPath(); ctx.arc(x - s * 0.25, y - s * 0.25, s * 0.55, 0, 7); ctx.fill();
+}
+
+function drawScene() {
+  ctx.save();
+  if (shakeT > 0) ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+  // çimen
+  ctx.fillStyle = '#7ed957'; ctx.fillRect(-10, -10, W + 20, H + 20);
+  for (const s of scenery) drawTree(s.x, s.y, s.s);
+  // yol
+  ctx.fillStyle = '#4a4e69'; ctx.fillRect(ROAD_X, -10, LANE_W * LANES, H + 20);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(ROAD_X - 3, -10, 6, H + 20);
+  ctx.fillRect(ROAD_X + LANE_W * LANES - 3, -10, 6, H + 20);
+  const off = roadOffset % 70;
+  for (let i = 1; i < LANES; i++) {
+    const x = ROAD_X + LANE_W * i;
+    for (let y = -70 + off; y < H; y += 70) ctx.fillRect(x - 3, y, 6, 36);
+  }
+  // engeller
+  for (const o of obstacles) drawCar(laneX(o.lane), o.y, o.color);
+  // oyuncu (çarpınca yanıp söner)
+  const gorunur = !(state === 'play' && invuln > 0 && Math.floor(invuln * 10) % 2 === 0);
+  if (gorunur && state !== 'menu') { const m = playerModel(); drawCar(px, PLAYER_Y, m.renk, m.tip); }
+  ctx.restore();
+}
+
+function drawHUD() {
+  ctx.fillStyle = 'rgba(0,0,0,.45)';
+  rr(10, 10, 190, 112, 16); ctx.fill();
+  text('Puan: ' + score, 22, 33, 26, '#ffffff', 'left');
+  text('Geçilen: ' + passed, 22, 62, 20, '#ffd166', 'left');
+  text('Kelime: ' + wordsDone, 22, 90, 20, '#8ecae6', 'left');
+  // yeni arabaya kalan kelimeler için ilerleme çubuğu
+  ctx.fillStyle = 'rgba(255,255,255,.25)'; rr(22, 103, 166, 9, 4); ctx.fill();
+  ctx.fillStyle = '#8ecae6';
+  rr(22, 103, Math.max(9, 166 * (wordsDone % CAR_CHANGE_EVERY) / CAR_CHANGE_EVERY), 9, 4); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.45)';
+  rr(W - 160, 10, 150, 46, 16); ctx.fill();
+  for (let i = 0; i < 3; i++) text(i < lives ? '❤️' : '🖤', W - 128 + i * 44, 34, 28, '#fff', 'center');
+  // hız göstergesi
+  ctx.fillStyle = 'rgba(0,0,0,.45)';
+  rr(W - 160, 62, 150, 30, 14); ctx.fill();
+  text('Hız', W - 148, 77, 16, '#ffffff', 'left');
+  const oran = Math.max(0, Math.min(1, speed * gas / (MAX_SPEED * SPEEDUP_MULT * 1.5)));
+  ctx.fillStyle = 'rgba(255,255,255,.25)'; rr(W - 106, 70, 90, 14, 7); ctx.fill();
+  ctx.fillStyle = oran > 0.75 ? '#ff595e' : oran > 0.5 ? '#ffca3a' : '#8ac926';
+  rr(W - 106, 70, Math.max(10, 90 * oran), 14, 7); ctx.fill();
+  text((muted ? '🔇' : '🔊') + ' M    ⏸ P    ↑↓ Hız', W - 12, H - 16, 15, 'rgba(255,255,255,.85)', 'right', 'rgba(0,0,0,.5)', 4);
+  if (wordsDone >= SPEEDUP_AT) {
+    const pls = 1 + Math.sin(performance.now() / 150) * 0.08;
+    ctx.save(); ctx.translate(W - 85, 114); ctx.scale(pls, pls);
+    text('🔥 TURBO', 0, 0, 22, '#ff9f1c', 'center', 'rgba(0,0,0,.7)', 6);
+    ctx.restore();
+  }
+}
+
+function drawButton(label) {
+  ctx.fillStyle = 'rgba(0,0,0,.3)';
+  rr(BTN.x + 4, BTN.y + 6, BTN.w, BTN.h, 36); ctx.fill();
+  ctx.fillStyle = '#06d6a0';
+  rr(BTN.x, BTN.y, BTN.w, BTN.h, 36); ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  text(label, BTN.x + BTN.w / 2, BTN.y + BTN.h / 2 + 2, 34, '#ffffff', 'center', '#04785a', 6);
+}
+
+function drawMenu() {
+  ctx.fillStyle = 'rgba(20,20,50,.72)'; ctx.fillRect(0, 0, W, H);
+  text('KELİME', W / 2, 130, 84, '#ffd166', 'center', '#e76f51', 12);
+  text('YARIŞI', W / 2, 215, 84, '#ffffff', 'center', '#3a86ff', 12);
+  text('🚗💨', W / 2, 295, 60, '#fff');
+  text('← → tuşlarıyla şerit değiştir!', W / 2, 360, 24, '#ffffff');
+  text('↑ hızlan      ↓ yavaşla', W / 2, 398, 24, '#8ac926');
+  text('Görev gelince kelimeyi yaz!', W / 2, 436, 24, '#ffd166');
+  text('P: Duraklat    M: Ses aç/kapat', W / 2, 474, 18, '#cbd5e1');
+  text('🏆 En yüksek puan: ' + best, W / 2, 518, 22, '#ffffff');
+  drawButton('BAŞLA');
+  text('Enter veya Boşluk tuşuna da basabilirsin', W / 2, 665, 18, '#cbd5e1');
+  text(muted ? '🔇' : '🔊', W - 30, H - 24, 22, '#fff');
+}
+
+function drawOver() {
+  ctx.fillStyle = 'rgba(20,20,50,.78)'; ctx.fillRect(0, 0, W, H);
+  text('OYUN BİTTİ', W / 2, 105, 62, '#ffffff', 'center', '#e76f51', 10);
+  text('Harika denedin! 👏', W / 2, 180, 34, '#ffd166');
+  ctx.fillStyle = 'rgba(255,255,255,.12)';
+  rr(70, 225, 400, 270, 24); ctx.fill();
+  text('⭐ Puan: ' + score, W / 2, 275, 36, '#ffffff');
+  text('✏️ Yazılan kelime: ' + wordsDone, W / 2, 335, 28, '#ffffff');
+  text('🚗 Geçilen araç: ' + passed, W / 2, 385, 28, '#ffffff');
+  text('🏆 En yüksek puan: ' + best, W / 2, 440, 26, '#ffd166');
+  if (newRecord) text('🎉 Yeni rekor! 🎉', W / 2, 480, 24, '#8ac926', 'center', '#1d1e33', 5);
+  drawButton('TEKRAR');
+  text('Enter veya Boşluk tuşuna da basabilirsin', W / 2, 665, 18, '#cbd5e1');
+}
+
+function drawTask() {
+  ctx.fillStyle = 'rgba(15,15,40,.6)'; ctx.fillRect(0, 0, W, H);
+  // kart
+  ctx.fillStyle = '#fffbea';
+  rr(25, 45, W - 50, 630, 30); ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = '#ff9f1c'; ctx.stroke();
+
+  text('GÖREV ZAMANI!', W / 2, 98, 40, '#ff9f1c', 'center');
+  text('Kelimeyi yaz:', W / 2, 140, 24, '#6b7280');
+
+  // resim (emoji), hafifçe zıplar
+  const zip = Math.sin(task.t * 5) * 6;
+  text(task.emoji, W / 2, 235 + zip, 110, '#000');
+
+  // harf kutuları
+  const n = task.letters.length, bw = 74, gap = 10;
+  const total = n * bw + (n - 1) * gap;
+  const sx = (W - total) / 2, by = 330;
+  for (let i = 0; i < n; i++) {
+    let ox = 0;
+    if (i === task.idx && task.shake > 0) ox = Math.sin(task.shake * 70) * 8;
+    const x = sx + i * (bw + gap) + ox;
+    const bitti = i < task.idx;
+    const sira = i === task.idx && !task.done;
+    ctx.fillStyle = bitti ? '#8ac926' : sira ? '#ffe066' : '#ffffff';
+    rr(x, by, bw, 90, 16); ctx.fill();
+    ctx.lineWidth = sira ? 6 : 3;
+    ctx.strokeStyle = sira ? '#ff9f1c' : bitti ? '#5a9a10' : '#cbd5e1';
+    ctx.stroke();
+    text(task.letters[i], x + bw / 2, by + 47, 58, bitti ? '#ffffff' : '#334155');
+  }
+
+  if (!task.done) {
+    // ekran klavyesi
+    const kw = 40, kh = 44, kg = 4;
+    const hedef = task.letters[task.idx];
+    for (let r = 0; r < KLAVYE.length; r++) {
+      const harfler = Array.from(KLAVYE[r]);
+      const rowW = harfler.length * (kw + kg) - kg;
+      const rx = (W - rowW) / 2, ry = 470 + r * (kh + kg);
+      harfler.forEach((h, i) => {
+        const x = rx + i * (kw + kg);
+        const hedefMi = h === hedef;
+        ctx.fillStyle = hedefMi ? '#ffd166' : '#e9ecef';
+        rr(x, ry, kw, kh, 9); ctx.fill();
+        ctx.lineWidth = hedefMi ? 4 : 2;
+        ctx.strokeStyle = hedefMi ? '#ff6b35' : '#adb5bd';
+        ctx.stroke();
+        text(h, x + kw / 2, ry + kh / 2 + 1, 24, hedefMi ? '#7c2d12' : '#495057');
+      });
+    }
+    text('Parlayan tuşa bas!', W / 2, 640, 22, '#6b7280');
+  } else if (task.milestone) {
+    drawMilestone();
+  } else {
+    const sc = 1 + Math.sin(task.t * 10) * 0.04;
+    ctx.save(); ctx.translate(W / 2, 540); ctx.scale(sc, sc);
+    text('AFERİN! ⭐', 0, 0, 68, '#2fbf71', 'center', '#ffffff', 10);
+    ctx.restore();
+    text('+30 puan   ' + (task.reward || ''), W / 2, 620, 28, '#ff9f1c');
+  }
+}
+
+// 15, 30, 45... kelimede: yeni araba kutlaması
+function drawMilestone() {
+  const m = playerModel();
+  const t = task.t;
+  // dönen ışık huzmeleri
+  ctx.save();
+  ctx.translate(W / 2, 565);
+  ctx.rotate(t * 0.9);
+  ctx.fillStyle = 'rgba(255,214,102,.5)';
+  for (let i = 0; i < 12; i++) {
+    ctx.rotate(Math.PI / 6);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -105); ctx.lineTo(16, -105); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  // başlıklar
+  const p = 1 + Math.sin(t * 8) * 0.05;
+  ctx.save(); ctx.translate(W / 2, 458); ctx.scale(p, p);
+  text(wordsDone + (task.yeni ? ' KELİME! 🎉' : ' KELİME! 🚀'), 0, 0, 42, '#2fbf71', 'center', '#ffffff', 10);
+  ctx.restore();
+  text(task.yeni ? 'YENİ ARABA!' : 'TURBO BAŞLIYOR!', W / 2, 499, 32, '#ff6b35', 'center', '#ffffff', 8);
+  // yeni araba büyüyerek gelir ve hafifçe sallanır
+  const s = t < 0.45 ? (t / 0.45) * 1.2 : 1 + Math.sin(t * 6) * 0.05;
+  ctx.save(); ctx.translate(W / 2, 566); ctx.scale(s, s); ctx.rotate(Math.sin(t * 5) * 0.08);
+  drawCar(0, 0, m.renk, m.tip);
+  ctx.restore();
+  text(m.ad, W / 2, 665, 22, '#7c2d12');
+}
+
+// Yarışa dönünce çıkan motivasyon bandı
+function drawToast() {
+  if (!toast) return;
+  const giris = Math.min(1, (3 - toast.t) * 4);
+  const a = Math.max(0, Math.min(1, toast.t * 2, giris));
+  const y = 190 - (1 - giris) * 30;
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(255,214,102,.96)';
+  rr(40, y - 40, W - 80, 92, 24); ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#ff6b35'; ctx.stroke();
+  text(toast.text, W / 2, y - 8, 28, '#7c2d12');
+  text(toast.sub, W / 2, y + 28, 20, '#7c2d12');
+  ctx.restore();
+}
+
+function drawConfetti() {
+  for (const g of rings) {
+    if (g.delay > 0) continue;
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, g.life));
+    ctx.lineWidth = 10; ctx.strokeStyle = g.c;
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.stroke();
+    ctx.restore();
+  }
+  for (const c of confetti) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.r);
+    ctx.fillStyle = c.c; ctx.fillRect(-c.s / 2, -c.s / 4, c.s, c.s / 2);
+    ctx.restore();
+  }
+}
+
+function render() {
+  drawScene();
+  if (state === 'menu') drawMenu();
+  else if (state === 'over') { drawHUD(); drawOver(); }
+  else if (state === 'play') { drawHUD(); drawToast(); }
+  else if (state === 'paused') {
+    drawHUD();
+    ctx.fillStyle = 'rgba(15,15,40,.6)'; ctx.fillRect(0, 0, W, H);
+    text('⏸ DURAKLATILDI', W / 2, 330, 48, '#ffffff', 'center', '#3a86ff', 8);
+    text('Devam etmek için P tuşuna bas', W / 2, 395, 24, '#ffd166');
+  }
+  else if (state === 'task' && task) drawTask();
+  drawConfetti();
+}
+
+/* ---------------- Klavye ve fare/dokunma ---------------- */
+window.addEventListener('keydown', e => {
+  ensureAudio();
+
+  // Görev sırasında bütün tuşlar harf olarak değerlendirilir
+  if (state === 'task') {
+    e.preventDefault();
+    if (e.repeat) return;
+    const parca = Array.from(e.key);
+    if (parca.length === 1 && parca[0] !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Türkçe büyük harf: i -> İ, ı -> I (Caps Lock açık/kapalı fark etmez)
+      handleTaskKey(e.key.toLocaleUpperCase('tr-TR'));
+    }
+    return;
+  }
+
+  if (e.key.indexOf('Arrow') === 0 || e.key === ' ') e.preventDefault();
+  if (e.key === 'ArrowUp') keyUp = true;       // basılı tutulunca hızlanır
+  if (e.key === 'ArrowDown') keyDown = true;   // basılı tutulunca yavaşlar
+  if (e.repeat) return;
+  const k = e.key;
+
+  if (k === 'm' || k === 'M') { muted = !muted; return; }
+
+  if (state === 'menu' || state === 'over') {
+    if (k === 'Enter' || k === ' ') startGame();
+  } else if (state === 'play') {
+    if (k === 'ArrowLeft') moveLane(-1);
+    else if (k === 'ArrowRight') moveLane(1);
+    else if (k === 'p' || k === 'P') state = 'paused';
+  } else if (state === 'paused') {
+    if (k === 'p' || k === 'P' || k === 'Enter' || k === ' ') state = 'play';
+  }
+});
+
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowUp') keyUp = false;
+  if (e.key === 'ArrowDown') keyDown = false;
+});
+window.addEventListener('blur', () => { keyUp = false; keyDown = false; });
+
+canvas.addEventListener('pointerdown', e => {
+  ensureAudio();
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * W / r.width;
+  const y = (e.clientY - r.top) * H / r.height;
+  if (state === 'menu' || state === 'over') {
+    if (x >= BTN.x && x <= BTN.x + BTN.w && y >= BTN.y && y <= BTN.y + BTN.h) startGame();
+  } else if (state === 'play') {
+    moveLane(x < W / 2 ? -1 : 1);   // dokunmatik ekran için ekstra
+  }
+});
+
+// Sekme arka plana geçince oyunu duraklat
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') state = 'paused'; });
+
+/* ---------------- Ana döngü ---------------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
